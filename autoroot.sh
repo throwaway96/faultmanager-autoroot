@@ -650,12 +650,20 @@ tail -f -- "${payload_logfile}" &
 # SIGUSR1 is still handled by sigusr1_handler above (which exits), it
 # just may be deferred until the current sleep finishes.
 idle_limit="${PAYLOAD_IDLE_LIMIT:-60}"
+# A non-numeric override would make the -ge test below fail every time
+# and hang forever; fall back to the default instead.
+case "${idle_limit}" in
+    ''|*[!0-9]*) idle_limit=60 ;;
+esac
 idle_secs=0
 last_size=-1
 while :; do
     sleep 2
 
     size="$(stat -c '%s' -- "${payload_logfile}" 2>/dev/null || wc -c < "${payload_logfile}" 2>/dev/null || true)"
+    # wc -c pads output with leading spaces, which the digit check below
+    # would otherwise treat as a non-numeric (i.e. size 0) result.
+    size=$(printf '%s' "${size}" | tr -d ' ')
     case "${size}" in
         *[!0-9]*|'') size=0 ;;
     esac
