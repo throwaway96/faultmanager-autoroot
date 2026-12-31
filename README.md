@@ -85,6 +85,12 @@ be surprised when you see one.
 
 Check the log files. They are named `autoroot.log` and `autoroot-payload.log`.
 
+If the script times out waiting for the payload (payload log idle), the
+payload probably never ran — the exploit trigger may have failed or be
+patched on your firmware. The timeout diagnostics in `autoroot.log`
+(payload script existence, tempdir and `/tmp/faultmanager` contents)
+should say more; include them when asking for help.
+
 On webOS 8+ (webOS 23+), you may have to try multiple times; it seems that
 restarting `appinstalld` does not reliably make it detect the existence of
 `devmode_enabled`. May also apply to webOS 7.
