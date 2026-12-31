@@ -637,16 +637,41 @@ echo "Triggering segmentation fault..."
 # Crash with one of the signals handled by libSegFault
 "${crash}" -c 'import os;os.kill(os.getpid(),11)' || true
 
-# TODO: Some kind of timeout.
-
 # Display output from payload
 echo "Payload log:"
 tail -f -- "${payload_logfile}" &
 
-# Wait for SIGUSR1 from payload
-wait_ret=''
-wait %% || wait_ret="${?}"
+# Wait for SIGUSR1 from payload, but don't hang forever if the payload
+# never runs (e.g. exploit patched on this firmware, #22): if the payload
+# log stops growing for a while, give up with diagnostics instead of
+# tail -f-ing an empty file forever. The payload logs progress while it
+# installs/elevates (including retry sleeps), so 60s of silence means it
+# is genuinely stuck; PAYLOAD_IDLE_LIMIT overrides the limit (seconds).
+# SIGUSR1 is still handled by sigusr1_handler above (which exits), it
+# just may be deferred until the current sleep finishes.
+idle_limit="${PAYLOAD_IDLE_LIMIT:-60}"
+idle_secs=0
+last_size=-1
+while :; do
+    sleep 2
 
-# If we received SIGUSR1, the handler will have prevented us from getting here
-error "Error reading payload log (${wait_ret:-not set})"
-exit 1
+    size="$(stat -c '%s' -- "${payload_logfile}" 2>/dev/null || wc -c < "${payload_logfile}" 2>/dev/null || true)"
+    case "${size}" in
+        *[!0-9]*|'') size=0 ;;
+    esac
+
+    if [ "${size}" != "${last_size}" ]; then
+        last_size="${size}"
+        idle_secs=0
+    else
+        idle_secs=$((idle_secs + 2))
+    fi
+
+    if [ "${idle_secs}" -ge "${idle_limit}" ]; then
+        error "Timed out waiting for payload (payload log idle for ${idle_secs}s); payload may not have run -- exploit may be patched or failed to trigger on this firmware"
+        debug "payload_script: '${payload_script}' exists: $(test -e "${payload_script}" && echo yes || echo no)"
+        debug "tempdir contents: $(ls -la -- "${tempdir}" 2>/dev/null)"
+        debug "/tmp/faultmanager contents: $(ls -la -- /tmp/faultmanager 2>/dev/null)"
+        exit 1
+    fi
+done
